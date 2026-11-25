@@ -34,7 +34,7 @@ const CONFIG = Object.freeze({
   // l'éditeur Apps Script. Le rapport quotidien compare cette valeur à la
   // dernière vue pour signaler qu'une mise à jour a eu lieu (et donc vérifier
   // que le comportement correspond bien à ce qui était attendu).
-  CODE_VERSION: '2026-11-23-copie-reponse'
+  CODE_VERSION: '2026-11-25-pause-licensing'
 });
 
 const VOICE_ID = 'IHngRooVccHyPqB4uQkG';
@@ -73,6 +73,8 @@ const DEFAULT_SETTINGS = [
     'Clé API MyEmailVerifier (https://client.myemailverifier.com). Laisser vide pour désactiver même si EMAIL_VERIFY_ENABLED = TRUE.'],
   ['REPLY_AGENT_AUTO_SEND', 'TRUE',
     'TRUE = l’IA envoie elle-même les réponses à confiance élevée (après le délai aléatoire), seules les réponses incertaines passent en validation manuelle. FALSE = TOUTE réponse générée par l’IA reste en brouillon « À valider manuellement », jamais envoyée automatiquement.'],
+  ['LICENSING_PAUSE', 'TRUE',
+    'TRUE (25/11/2026, Etienne : le programme licensing démarre en janvier) = les réponses de type licensing sont repérées, étoilées et listées dans l’onglet Licencings, mais AUCUNE réponse ni brouillon n’est préparé. FALSE = réponses licensing de nouveau actives.'],
   ['LICENSING_PAGE_READY', 'FALSE',
     'FALSE (18/11/2026, Etienne : la page licensing n’est pas encore prête) = aucune réponse contenant le lien de la page licensing ne part automatiquement : elle reste en brouillon pour validation. TRUE = les réponses licensing repartent en automatique.'],
   ['REPLY_AUTO_FULL', 'TRUE',
@@ -6747,6 +6749,35 @@ function processReplyAgentQueue_(context) {
       }
     }
 
+    // 25/11/2026 (Etienne) : le programme licensing démarre en janvier. On garde
+    // la trace (étoile Gmail + onglet Licencings), mais on ne répond pas.
+    if (getBoolSetting_('LICENSING_PAUSE') &&
+        (isCommercialPartnership || (body && /licens/i.test(body)))) {
+      try {
+        logPartnershipProposal_({
+          nom: String(row['Nom du SaaS'] || ''),
+          site: String(row['Site'] || ''),
+          proposition: String(result.recipient_intent || '').trim(),
+          lienMail: 'https://mail.google.com/mail/u/0/#all/' + thread.getId(),
+          brouillon: ''
+        });
+      } catch (logError) {
+        logJournal_('ReplyAgent', 'Erreur log onglet Licencings', String(row['Nom du SaaS'] || '') +
+          ' : ' + safeError_(logError));
+      }
+      logJournal_('ReplyAgent', '📦 licensing stocké, pas de réponse (pause jusqu’en janvier)',
+        String(row['Nom du SaaS'] || '') + ' : ' + classification);
+      writeFields_(context, sheetRow, Object.assign({
+        'Classification réponse IA': String(result.classification || ''),
+        'Brouillon réponse IA': '',
+        'Statut réponse IA': 'Licensing stocké — pas de réponse (programme janvier)',
+        'Envoi réponse prévu': '',
+        'Dernier message IA (ID)': String(reply.id || ''),
+        'Notes / prochaine action': 'Licensing en pause jusqu’au lancement du programme (janvier) : https://mail.google.com/mail/u/0/#all/' + thread.getId()
+      }, confirmationFields));
+      continue;
+    }
+
     if (!body) {
       // Filet anti-blocage (20/10/2026) : une réponse vide de l'IA est un
       // aléa du modèle, pas une décision définitive. Si on marque tout de
@@ -7757,7 +7788,7 @@ function watchdogBody_() {
 // Ne contacte aucun prospect.
 // =================================================================
 const SANTE_SHEET_NAME = 'Santé moteur';
-const OBJECTIF_VERSION_COURANTE = 'Réponses sur consigne : quand un SaaS nous renvoie vers un autre contact (ex. partnership@), la réponse part dans le même fil avec cette adresse en copie (réglage REPLY_CC_MAP). Précédemment : Réduire les rebonds (option 2) : les adresses que le vérificateur ne peut pas confirmer (inconnues, greylistées) ne reçoivent plus de premier mail ; les catch-all partent toujours en fin de file ; mode strict possible (réglage EMAIL_STRICT). Précédemment : Page licensing pas prête : aucune réponse automatique contenant son lien ne part (elle reste en brouillon) tant que le réglage LICENSING_PAGE_READY est FALSE. Précédemment : Réponses reçues : le message complet du SaaS (1500 caractères, sans citation) est copié dans le Sheet pour pouvoir y répondre sur consigne dans le chat. Précédemment : Licensing : le moteur dit seulement que le licensing est possible et renvoie vers la page licensing (plus aucune durée, exclusivité ni mode de paiement écrits). Précédemment : Plus aucun lien ni phrase WhatsApp dans les réponses : seule la page licensing est partagée, et les brouillons déjà créés sont corrigés automatiquement. Précédemment : Optimisation autonome : taux de réponse par segment (onglet « Taux par segment ») qui ordonne la file des 50 envois, adresses catch-all en fin de file, relances d’intégration réactivées pour les SaaS qui ont l’ID, copie des réponses sans blocage. Précédemment : Licensing : le moteur présente maintenant une licence non exclusive à paiement unique (2 ans ou à vie) au lieu de « paiement plus commission ». Précédemment : Réponses 100 % automatiques : toutes les catégories partent seules, sauf contrat/montant/exclusivité/confiance faible (brouillon). Précédemment : Réponses automatiques palier 1 : refus polis et simples intérêts licensing partent seuls après 1 à 2 h (annulable), plafond 8/jour, le reste reste en brouillon. Précédemment : Réponses licencing : le lien de la page licensing (corentinvoice.live/#/licensing, qui renvoie vers WhatsApp) remplace le lien WhatsApp direct. Précédemment : réponses aux refus ElevenLabs : le brouillon propose maintenant un contrat de licence (phrase du mail 1 + question en gras), sauf refus ferme ou SaaS sans bibliothèque de voix. Précédemment : vérificateur d’adresses réparé : il appelait une mauvaise adresse et ne vérifiait rien, il bloque maintenant les adresses invalides avant l’envoi. Précédemment : partenaire actif automatique : quand un SaaS répond que ta voix marche déjà chez lui avec le Voice ID (ex. NanoGPT), il passe seul dans Partenaires actifs et ses relances s’arrêtent. Précédemment : réduire les rebonds : une adresse hello@ ne part que si le vérificateur répond « valide » (sinon mise de côté). Précédemment : les rebonds passagers ne comptent plus et sont réessayés, la réponse du vérificateur d’adresse est journalisée, les adresses hello@ partent en dernier. Rappel : nouveau mail 1 (question sur la bibliothèque de voix, preuve par les grandes marques, phrase de licensing, soulignement). Rappel : priorité aux nouveaux contacts : les relances classiques sont limitées à 10 par jour (réglage MAX_FOLLOWUPS_PER_DAY). Rappel de la version précédente : éviter le blocage « Trop d’appels Gmail » : l’agent IA et la copie des réponses ne relisent plus tous les fils, seulement ceux qui ont reçu un message. Détection des réponses par une seule recherche, bilan santé horaire avec réparation automatique et alerte e-mail.';
+const OBJECTIF_VERSION_COURANTE = 'Pause licensing jusqu’en janvier : les réponses de type licensing sont stockées (étoile Gmail + onglet Licencings) sans brouillon ni envoi (réglage LICENSING_PAUSE). Précédemment : Réponses sur consigne : quand un SaaS nous renvoie vers un autre contact (ex. partnership@), la réponse part dans le même fil avec cette adresse en copie (réglage REPLY_CC_MAP). Précédemment : Réduire les rebonds (option 2) : les adresses que le vérificateur ne peut pas confirmer (inconnues, greylistées) ne reçoivent plus de premier mail ; les catch-all partent toujours en fin de file ; mode strict possible (réglage EMAIL_STRICT). Précédemment : Page licensing pas prête : aucune réponse automatique contenant son lien ne part (elle reste en brouillon) tant que le réglage LICENSING_PAGE_READY est FALSE. Précédemment : Réponses reçues : le message complet du SaaS (1500 caractères, sans citation) est copié dans le Sheet pour pouvoir y répondre sur consigne dans le chat. Précédemment : Licensing : le moteur dit seulement que le licensing est possible et renvoie vers la page licensing (plus aucune durée, exclusivité ni mode de paiement écrits). Précédemment : Plus aucun lien ni phrase WhatsApp dans les réponses : seule la page licensing est partagée, et les brouillons déjà créés sont corrigés automatiquement. Précédemment : Optimisation autonome : taux de réponse par segment (onglet « Taux par segment ») qui ordonne la file des 50 envois, adresses catch-all en fin de file, relances d’intégration réactivées pour les SaaS qui ont l’ID, copie des réponses sans blocage. Précédemment : Licensing : le moteur présente maintenant une licence non exclusive à paiement unique (2 ans ou à vie) au lieu de « paiement plus commission ». Précédemment : Réponses 100 % automatiques : toutes les catégories partent seules, sauf contrat/montant/exclusivité/confiance faible (brouillon). Précédemment : Réponses automatiques palier 1 : refus polis et simples intérêts licensing partent seuls après 1 à 2 h (annulable), plafond 8/jour, le reste reste en brouillon. Précédemment : Réponses licencing : le lien de la page licensing (corentinvoice.live/#/licensing, qui renvoie vers WhatsApp) remplace le lien WhatsApp direct. Précédemment : réponses aux refus ElevenLabs : le brouillon propose maintenant un contrat de licence (phrase du mail 1 + question en gras), sauf refus ferme ou SaaS sans bibliothèque de voix. Précédemment : vérificateur d’adresses réparé : il appelait une mauvaise adresse et ne vérifiait rien, il bloque maintenant les adresses invalides avant l’envoi. Précédemment : partenaire actif automatique : quand un SaaS répond que ta voix marche déjà chez lui avec le Voice ID (ex. NanoGPT), il passe seul dans Partenaires actifs et ses relances s’arrêtent. Précédemment : réduire les rebonds : une adresse hello@ ne part que si le vérificateur répond « valide » (sinon mise de côté). Précédemment : les rebonds passagers ne comptent plus et sont réessayés, la réponse du vérificateur d’adresse est journalisée, les adresses hello@ partent en dernier. Rappel : nouveau mail 1 (question sur la bibliothèque de voix, preuve par les grandes marques, phrase de licensing, soulignement). Rappel : priorité aux nouveaux contacts : les relances classiques sont limitées à 10 par jour (réglage MAX_FOLLOWUPS_PER_DAY). Rappel de la version précédente : éviter le blocage « Trop d’appels Gmail » : l’agent IA et la copie des réponses ne relisent plus tous les fils, seulement ceux qui ont reçu un message. Détection des réponses par une seule recherche, bilan santé horaire avec réparation automatique et alerte e-mail.';
 
 function getSanteSheet_() {
   const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
