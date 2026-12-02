@@ -34,7 +34,7 @@ const CONFIG = Object.freeze({
   // l'éditeur Apps Script. Le rapport quotidien compare cette valeur à la
   // dernière vue pour signaler qu'une mise à jour a eu lieu (et donc vérifier
   // que le comportement correspond bien à ce qui était attendu).
-  CODE_VERSION: '2026-12-02-licensing-fiche-liens'
+  CODE_VERSION: '2026-12-02-option1-api-vs-licence'
 });
 
 const VOICE_ID = 'IHngRooVccHyPqB4uQkG';
@@ -6555,6 +6555,21 @@ function askReplyAgent_(apiKey, payload) {
     'l\'adresse toi-même. N\'écris cette phrase que si les conditions sont demandées. ' +
     '(3) Toute demande de modification du contrat, de signature, de négociation de prix, d\'exclusivité, ' +
     'de pourcentage ou de clause juridique : human_review_required à true (brouillon à valider). ' +
+    'DEUX FORMULES À BIEN DISTINGUER (décision d\'Etienne du 02/12/2026, PRIORITAIRE) : ' +
+    'OPTION 1 = intégration par l\'API ElevenLabs avec le Voice ID (' + VOICE_ID_CORENTIN + ') : AUCUN contrat ' +
+    'ni licence n\'est nécessaire, le SaaS peut ajouter la voix tout de suite, et il paie seulement ses frais ' +
+    'd\'usage à ElevenLabs sur son propre forfait. OPTION 2 = licence sur mesure (voix enregistrée en studio, ' +
+    'accord écrit) pour ceux qui veulent un cadre contractuel, une voix dédiée ou une couverture écrite pour leurs ' +
+    'clients. Quand un SaaS demande les conditions de licence, un contrat, ou si l\'usage commercial est couvert ' +
+    'pour les clients de sa plateforme ALORS QU\'IL PEUT utiliser un Voice ID ElevenLabs : commence par dire que ' +
+    'l\'option 1 ne demande aucun contrat (donne le Voice ID), que la facturation se fait chez ElevenLabs sur son ' +
+    'forfait et que l\'usage commercial relève des conditions d\'ElevenLabs (ne promets JAMAIS toi-même que tout ' +
+    'est autorisé, et renvoie-le vers ses conditions ElevenLabs pour les détails), puis propose en une phrase la ' +
+    'licence sur mesure (option 2) s\'il préfère un accord écrit. Ne propose PAS la licence en premier à un SaaS qui ' +
+    'peut simplement ajouter le Voice ID. Si le SaaS demande le lien de la fiche de la voix dans la Voice Library ' +
+    'ElevenLabs, écris exactement [LIEN VOICE LIBRARY] à la place du lien (ne l\'invente jamais) et mets ' +
+    'human_review_required à true. Si le SaaS refuse ou ne peut pas utiliser les voix ElevenLabs externes, la RÈGLE ' +
+    'LICENSING et le STYLE LICENSING ci-dessus s\'appliquent comme avant. ' +
     'Ajoute aussi un champ booléen "integration_confirmed" : true UNIQUEMENT ' +
     'si ce message précis confirme que la voix a été ajoutée/intégrée/mise ' +
     'en ligne chez eux (ex: "it\'s live", "we added it", "done, it\'s up", ' +
