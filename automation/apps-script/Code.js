@@ -34,7 +34,7 @@ const CONFIG = Object.freeze({
   // l'éditeur Apps Script. Le rapport quotidien compare cette valeur à la
   // dernière vue pour signaler qu'une mise à jour a eu lieu (et donc vérifier
   // que le comportement correspond bien à ce qui était attendu).
-  CODE_VERSION: '2026-11-25-pause-licensing'
+  CODE_VERSION: '2026-12-02-licensing-calendly'
 });
 
 const VOICE_ID = 'IHngRooVccHyPqB4uQkG';
@@ -73,10 +73,12 @@ const DEFAULT_SETTINGS = [
     'Clé API MyEmailVerifier (https://client.myemailverifier.com). Laisser vide pour désactiver même si EMAIL_VERIFY_ENABLED = TRUE.'],
   ['REPLY_AGENT_AUTO_SEND', 'TRUE',
     'TRUE = l’IA envoie elle-même les réponses à confiance élevée (après le délai aléatoire), seules les réponses incertaines passent en validation manuelle. FALSE = TOUTE réponse générée par l’IA reste en brouillon « À valider manuellement », jamais envoyée automatiquement.'],
-  ['LICENSING_PAUSE', 'TRUE',
-    'TRUE (25/11/2026, Etienne : le programme licensing démarre en janvier) = les réponses de type licensing sont repérées, étoilées et listées dans l’onglet Licencings, mais AUCUNE réponse ni brouillon n’est préparé. FALSE = réponses licensing de nouveau actives.'],
-  ['LICENSING_PAGE_READY', 'FALSE',
-    'FALSE (18/11/2026, Etienne : la page licensing n’est pas encore prête) = aucune réponse contenant le lien de la page licensing ne part automatiquement : elle reste en brouillon pour validation. TRUE = les réponses licensing repartent en automatique.'],
+  ['LICENSING_PAUSE', 'FALSE',
+    'FALSE (02/12/2026, Etienne : page licensing + Calendly validés) = réponses licensing actives, en BROUILLON à valider (liens Calendly + page). TRUE = les réponses de type licensing sont repérées, étoilées et listées dans l’onglet Licencings, mais AUCUNE réponse ni brouillon n’est préparé.'],
+  ['LICENSING_PAGE_READY', 'TRUE',
+    'TRUE (02/12/2026, page licensing validée par Etienne). FALSE = aucune réponse contenant le lien de la page licensing ne part automatiquement.'],
+  ['LICENSING_AUTO_SEND', 'FALSE',
+    'FALSE (02/12/2026, Etienne : on commence par des brouillons) = les réponses licensing (lien page licensing / Calendly) restent TOUJOURS en brouillon « À valider manuellement », même si REPLY_AUTO_FULL est TRUE. TRUE = elles peuvent partir seules (cas simples, sans montant ni contrat).'],
   ['REPLY_AUTO_FULL', 'TRUE',
     'TRUE = réponses 100 % automatiques (18/11/2026) : toutes les catégories partent seules après un court délai, sauf contrat/exclusivité/montant/pourcentage/NDA/juridique ou confiance < 0.75 (brouillon à valider). FALSE = retour au palier 1 / brouillons.'],
   ['REPLY_AUTO_TIER1', 'FALSE',
@@ -5340,7 +5342,11 @@ function daysBetween_(from, to) {
 const LICENSING_LINK_ = 'https://corentinvoice.live/#/licensing';
 // 16/11/2026 (décision d'Etienne) : dans les réponses licencing on envoie le LIEN de la page
 // licensing (qui redirige elle-même vers WhatsApp), pas le lien WhatsApp direct.
-const LICENSING_CTA_ = 'You can find all the details of my licensing offer, and how to contact me, here: ' + LICENSING_LINK_;
+// 02/12/2026 (Etienne) : deux liens dans les réponses licensing : un appel gratuit sans engagement
+// (Calendly) en premier, puis la page licensing. Pas de détail des conditions dans le mail.
+const CALENDLY_LINK_ = 'https://calendly.com/partnership-voiceover-corentin-cugnet/30min';
+const LICENSING_CTA_ = 'The easiest way to start is a short, no-obligation chat. You can pick a time that suits you here: **' + CALENDLY_LINK_ + '**\n\n' +
+  'You can also find an overview of the offer here: ' + LICENSING_LINK_;
 // 18/11/2026 (décision d'Etienne) : plus JAMAIS de lien ni de phrase WhatsApp dans les mails.
 // Seule la page licensing est partagée (elle redirige elle-même vers le contact).
 // Le nom de la constante est conservé pour les appels existants.
@@ -5433,6 +5439,10 @@ function isTier1AutoReply_(result, classification, replyText, body) {
   if (!body) return false;
   // 18/11/2026 : page licensing pas prête → pas d’envoi automatique avec son lien.
   if (body.indexOf(LICENSING_LINK_) !== -1 && !getBoolSetting_('LICENSING_PAGE_READY')) return false;
+  // 02/12/2026 : les réponses licensing (liens page / Calendly) restent en brouillon tant que
+  // LICENSING_AUTO_SEND n'est pas TRUE (même en mode REPLY_AUTO_FULL).
+  if ((body.indexOf(LICENSING_LINK_) !== -1 || body.indexOf(CALENDLY_LINK_) !== -1) &&
+      !getBoolSetting_('LICENSING_AUTO_SEND')) return false;
   if (result.human_review_required) return false;
   if (!full && result.integration_confirmed) return false;
 
@@ -6495,6 +6505,17 @@ function askReplyAgent_(apiKey, payload) {
     '« royalties » ni « revenue share » comme offre. Si le SaaS parle de ' +
     'royalties, de pourcentage, d\'exclusivité, de durée ou d\'un montant : ne ' +
     'réponds pas sur ces points, dis que le détail est sur la page licensing, ' +
+    'et mets human_review_required à true. ' +
+    'STYLE LICENSING (décision d\'Etienne du 02/12/2026, PRIORITAIRE) : quand le SaaS ' +
+    'montre un intérêt pour une licence, pose une question sur le licensing, les prix ou les ' +
+    'conditions, ou a un petit budget : réponse COURTE (3 à 4 phrases maximum), chaleureuse, ' +
+    'sans aucun détail de conditions (ni prix, ni durée, ni exclusivité, ni pourcentage). ' +
+    'Dis que la licence est possible et peut être faite SUR MESURE pour leur plateforme et leur ' +
+    'situation (y compris pour une petite structure), et propose une courte discussion gratuite ' +
+    'sans engagement pour parler de leur projet. N\'écris AUCUN lien et AUCUNE question finale : ' +
+    'le moteur ajoute automatiquement le lien pour réserver un appel et le lien vers la page ' +
+    'licensing. Si le SaaS demande des chiffres ou des conditions précises, dis que tu préfères ' +
+    'adapter l\'accord à chaque plateforme et que le plus simple est d\'en discuter ensemble, ' +
     'et mets human_review_required à true. ' +
     'Ajoute aussi un champ booléen "integration_confirmed" : true UNIQUEMENT ' +
     'si ce message précis confirme que la voix a été ajoutée/intégrée/mise ' +
