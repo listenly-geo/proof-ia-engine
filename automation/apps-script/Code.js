@@ -34,7 +34,7 @@ const CONFIG = Object.freeze({
   // l'éditeur Apps Script. Le rapport quotidien compare cette valeur à la
   // dernière vue pour signaler qu'une mise à jour a eu lieu (et donc vérifier
   // que le comportement correspond bien à ce qui était attendu).
-  CODE_VERSION: '2026-12-02-licensing-calendly'
+  CODE_VERSION: '2026-12-02-licensing-fiche-liens'
 });
 
 const VOICE_ID = 'IHngRooVccHyPqB4uQkG';
@@ -4851,8 +4851,14 @@ function formatBodyHtml_(body) {
   let emoji2Used = false;
 
   return paragraphs.map(function (paragraph) {
+    // 02/12/2026 : les liens [texte](adresse) sont mis de côté (marqueurs) pour ne pas être
+    // re-transformés par la détection d'URL en clair plus bas (sinon liens imbriqués cassés).
+    const mdLinks = [];
     let text = escapeHtml_(paragraph)
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, function (m, label, url) {
+        mdLinks.push('<a href="' + url + '" style="color:#1155cc;text-decoration:underline;">' + label + '</a>');
+        return '\u0001' + (mdLinks.length - 1) + '\u0002';
+      })
       .replace(/\n/g, '<br>');
 
     // Markdown **gras** (utilisé par l'IA de réponse automatique, entre
@@ -4882,7 +4888,9 @@ function formatBodyHtml_(body) {
     const isQuestion = /\?\s*$/.test(paragraph) && paragraph.indexOf('\n') === -1;
     const inner = isQuestion ? '<strong>' + text + '</strong>' : text;
 
-    return '<p style="margin:0 0 20px 0;">' + inner + '</p>';
+    return '<p style="margin:0 0 20px 0;">' +
+      inner.replace(/\u0001(\d+)\u0002/g, function (m, i) { return mdLinks[Number(i)]; }) +
+      '</p>';
   }).join('') + buildSignatureHtml_(emoji1) + buildBannerHtml_();
 }
 
@@ -5345,8 +5353,10 @@ const LICENSING_LINK_ = 'https://corentinvoice.live/#/licensing';
 // 02/12/2026 (Etienne) : deux liens dans les réponses licensing : un appel gratuit sans engagement
 // (Calendly) en premier, puis la page licensing. Pas de détail des conditions dans le mail.
 const CALENDLY_LINK_ = 'https://calendly.com/partnership-voiceover-corentin-cugnet/30min';
-const LICENSING_CTA_ = 'The easiest way to start is a short, no-obligation chat. You can pick a time that suits you here: **' + CALENDLY_LINK_ + '**\n\n' +
-  'You can also find an overview of the offer here: ' + LICENSING_LINK_;
+// Liens cliquables (texte court, pas d'adresse longue dans le mail) : format [texte](adresse).
+const CONDITIONS_LINK_ = 'https://www.calameo.com/read/00346633852a97091832a';
+const LICENSING_CTA_ = 'The easiest way to start is a short, no-obligation chat. **[Book a free 30-minute call](' + CALENDLY_LINK_ + ')**\n\n' +
+  'You can also find an overview of the offer [on my licensing page](' + LICENSING_LINK_ + ').';
 // 18/11/2026 (décision d'Etienne) : plus JAMAIS de lien ni de phrase WhatsApp dans les mails.
 // Seule la page licensing est partagée (elle redirige elle-même vers le contact).
 // Le nom de la constante est conservé pour les appels existants.
@@ -5401,7 +5411,7 @@ function corrigerBrouillonsWhatsApp_() {
     nouveau = normalizeSignoff_(stripEmoji_(nouveau));
 
     try {
-      draft.update(message.getTo(), message.getSubject(), nouveau, initialMailOptions_(nouveau));
+      draft.update(message.getTo(), message.getSubject(), plainBody_(nouveau), initialMailOptions_(nouveau));
       corriges++;
     } catch (e) {
       logJournal_('Brouillons', 'Correction WhatsApp impossible', message.getSubject() + ' : ' + safeError_(e));
@@ -5441,7 +5451,8 @@ function isTier1AutoReply_(result, classification, replyText, body) {
   if (body.indexOf(LICENSING_LINK_) !== -1 && !getBoolSetting_('LICENSING_PAGE_READY')) return false;
   // 02/12/2026 : les réponses licensing (liens page / Calendly) restent en brouillon tant que
   // LICENSING_AUTO_SEND n'est pas TRUE (même en mode REPLY_AUTO_FULL).
-  if ((body.indexOf(LICENSING_LINK_) !== -1 || body.indexOf(CALENDLY_LINK_) !== -1) &&
+  if ((body.indexOf(LICENSING_LINK_) !== -1 || body.indexOf(CALENDLY_LINK_) !== -1 ||
+       body.indexOf(CONDITIONS_LINK_) !== -1) &&
       !getBoolSetting_('LICENSING_AUTO_SEND')) return false;
   if (result.human_review_required) return false;
   if (!full && result.integration_confirmed) return false;
@@ -5541,11 +5552,16 @@ function testerReponseLicencing() {
 // Retire les emojis des mails licencing : certains (🙂, drapeaux, etc.)
 // s'affichent en caractères cassés (�) chez le destinataire.
 function stripEmoji_(text) {
+  // 02/12/2026 : les liens [texte](adresse) sont CONSERVÉS (liens cliquables dans la version HTML) ;
+  // la version texte brut les aplatit avec plainBody_().
   return String(text || '')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)')
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/[ \t]{2,}/g, ' ');
+}
+// Version texte brut d'un corps de mail : « [texte](adresse) » devient « texte (adresse) ».
+function plainBody_(text) {
+  return String(text || '').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)');
 }
 function applyWhatsAppCta_(text, contexte) {
   const paragraphs = String(text).trim().split(/\n{2,}/);
@@ -6517,6 +6533,28 @@ function askReplyAgent_(apiKey, payload) {
     'licensing. Si le SaaS demande des chiffres ou des conditions précises, dis que tu préfères ' +
     'adapter l\'accord à chaque plateforme et que le plus simple est d\'en discuter ensemble, ' +
     'et mets human_review_required à true. ' +
+    'FICHE CONDITIONS ET QUESTIONS TECHNIQUES LICENSING (décision d\'Etienne du 02/12/2026, ' +
+    'REMPLACE les interdictions précédentes uniquement pour les questions explicites) : ' +
+    '(1) Si le SaaS pose une question technique ou de conditions sur la licence (durée, exclusivité, ' +
+    'session d\'enregistrement, entraînement IA, usages autorisés ou interdits, droits des utilisateurs ' +
+    'finaux, résiliation, droit applicable, crédit de la voix), réponds en 1 à 3 phrases courtes ' +
+    'UNIQUEMENT à partir des faits validés suivants : licence NON exclusive et mondiale, limitée à un ' +
+    'produit SaaS nommé et à un seul modèle de voix autorisé ; l\'entraînement d\'un modèle de voix IA ' +
+    'est inclus ; aucune commission ni royalties récurrentes dans le cadre convenu ; une session studio ' +
+    'professionnelle de 2 heures maximum est incluse, à partir de scripts fournis par le SaaS ; ' +
+    'paiement unique, droits activés après paiement complet ; deux formules : 2 ans (renouvellement ' +
+    'nécessaire pour continuer à générer de la voix) ou à vie ; les utilisateurs finaux peuvent utiliser ' +
+    'commercialement les contenus générés mais n\'obtiennent aucun droit sur la voix ni sur le modèle ; ' +
+    'usages interdits : fraude, usurpation, deepfakes politiques, biométrie, contenus illégaux ; la voix ' +
+    'doit être créditée « Corentin – Young & Dynamic » ; droit français. N\'écris AUCUN montant ni ' +
+    'pourcentage dans le mail. Si la question n\'est pas couverte par ces faits, dis que le point peut ' +
+    'être vu pendant l\'appel. ' +
+    '(2) Si le SaaS demande les conditions, le contrat, les tarifs ou « comment ça marche », écris dans ' +
+    'reply_body la phrase « You can find the licensing conditions {{CONDITIONS}}. » : le moteur ' +
+    'remplace {{CONDITIONS}} par un lien cliquable vers la fiche des conditions ; n\'écris jamais ' +
+    'l\'adresse toi-même. N\'écris cette phrase que si les conditions sont demandées. ' +
+    '(3) Toute demande de modification du contrat, de signature, de négociation de prix, d\'exclusivité, ' +
+    'de pourcentage ou de clause juridique : human_review_required à true (brouillon à valider). ' +
     'Ajoute aussi un champ booléen "integration_confirmed" : true UNIQUEMENT ' +
     'si ce message précis confirme que la voix a été ajoutée/intégrée/mise ' +
     'en ligne chez eux (ex: "it\'s live", "we added it", "done, it\'s up", ' +
@@ -6708,7 +6746,8 @@ function processReplyAgentQueue_(context) {
       continue;
     }
 
-    let body = String(result.reply_body || '').trim();
+    let body = String(result.reply_body || '').trim()
+      .replace(/\{\{CONDITIONS\}\}/g, '[here](' + CONDITIONS_LINK_ + ')');
     const integrationConfirmed = !!result.integration_confirmed;
 
     const confirmationFields = integrationConfirmed
@@ -6848,7 +6887,7 @@ function processReplyAgentQueue_(context) {
       // Brouillon réel dans le fil Gmail (sous le message du prospect) : il
       // suffit d'ouvrir le lien noté dans le Sheet, relire et cliquer Envoyer.
       try {
-        thread.createDraftReplyAll(body, initialMailOptions_(body));
+        thread.createDraftReplyAll(plainBody_(body), initialMailOptions_(body));
       } catch (draftError) {
         logJournal_('ReplyAgent', 'Erreur création brouillon Gmail réel', String(row['Nom du SaaS'] || '') +
           ' : ' + safeError_(draftError));
@@ -6968,7 +7007,7 @@ function processScheduledReplies_(context) {
         }
       }
 
-      messages[messages.length - 1].replyAll(stripEmoji_(body), options);
+      messages[messages.length - 1].replyAll(plainBody_(stripEmoji_(body)), options);
       journaliserEnvoi_('Réponse IA', row['Nom du SaaS'], recipient, thread.getId());
 
       writeFields_(context, sheetRow, {
@@ -8509,7 +8548,7 @@ function envoyerLicencingLundi_() {
     const body = [item.greet, item.paras.join('\n\n'), item.closing, LICENCING_SIGNATURE_].join('\n\n');
 
     waitForSendSlot_();
-    thread.replyAll(stripEmoji_(body), {
+    thread.replyAll(plainBody_(stripEmoji_(body)), {
       htmlBody: asciiSafeHtml_(stripEmoji_(
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#222;margin:0;">' +
         formatBodyHtml_(body) +
