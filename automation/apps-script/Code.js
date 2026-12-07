@@ -6537,8 +6537,8 @@ function askReplyAgent_(apiKey, payload) {
     'tout est sur la page licensing. N\'écris JAMAIS « commission », ' +
     '« royalties » ni « revenue share » comme offre. Si le SaaS parle de ' +
     'royalties, de pourcentage, d\'exclusivité, de durée ou d\'un montant : réponds ' +
-    'avec les TEMPLATES LICENSING PAR TYPE DE QUESTION plus bas (human_review_required ' +
-    'seulement dans les cas listés dans ces templates). ' +
+    'avec le STYLE LICENSING et la FICHE CONDITIONS (human_review_required ' +
+    'seulement dans les cas listés plus bas). ' +
     'STYLE LICENSING (décision d\'Etienne du 02/12/2026, PRIORITAIRE) : quand le SaaS ' +
     'montre un intérêt pour une licence, pose une question sur le licensing, les prix ou les ' +
     'conditions, ou a un petit budget : réponse COURTE (3 à 4 phrases maximum), chaleureuse, ' +
@@ -6587,15 +6587,6 @@ function askReplyAgent_(apiKey, payload) {
     'ElevenLabs, écris exactement [LIEN VOICE LIBRARY] à la place du lien (ne l\'invente jamais) et mets ' +
     'human_review_required à true. Si le SaaS refuse ou ne peut pas utiliser les voix ElevenLabs externes, la RÈGLE ' +
     'LICENSING et le STYLE LICENSING ci-dessus s\'appliquent comme avant. ' +
-    'TEMPLATES LICENSING PAR TYPE DE QUESTION (décision d’Etienne du 07/12/2026, PRIORITAIRE, REMPLACE toute règle qui force human_review_required pour une simple question licensing) : le but est une réponse AUTONOME, envoyée sans validation, donc human_review_required reste FALSE pour les types T1 à T7. Identifie le type de la question puis réponds avec le modèle correspondant, adapté à la plateforme et à leurs questions exactes (jamais de copier-coller aveugle). ' +
-    'T1 CONDITIONS DEMANDÉES (« send your licensing terms ») : si le SaaS peut utiliser un Voice ID, applique d’abord l’OPTION 1 (Voice ID, aucun contrat) ; puis écris « If you prefer a written licence, you can find the licensing conditions {{CONDITIONS}}. » ; aucun montant. ' +
-    'T2 PRIX / BUDGET / PETITE STRUCTURE : « The licence can be tailored to each platform and stage, including smaller teams, so the simplest is to talk it through. You can find the licensing conditions {{CONDITIONS}}. » ; aucun chiffre. ' +
-    'T3 DEMANDE D’APPEL / RENDEZ-VOUS : accepte chaleureusement en une phrase ; le moteur ajoute le lien d’appel. ' +
-    'T4 TARIF ELEVENLABS / CRÉDITS / FRAIS SUPPLÉMENTAIRES / CUSTOM RATE : écris « The voice uses standard ElevenLabs credits, with a custom rate of $0.20 per 1,000 credits spent on TTS (all models and plans), applied by ElevenLabs on top of your normal usage. It is slightly higher than the average, but the voice is currently used by about 12,000 people and is very popular and in demand. » puis donne le Voice ID et précise qu’aucun contrat n’est nécessaire pour l’ajouter via l’API. Cite ce tarif TEL QUEL (c’est le SEUL montant autorisé) ; ne promets pas l’usage commercial pour leurs clients (renvoie vers les conditions d’ElevenLabs). ' +
-    'T5 QUESTIONS TECHNIQUES SUR LA LICENCE (durée, exclusivité, studio, entraînement IA, usages, droits des clients, crédit) : réponds sous des labels en gras, uniquement avec les faits validés de la FICHE CONDITIONS ; écris « non-exclusive » tel quel pour l’exclusivité ; aucun montant. ' +
-    'T6 CLONAGE / INTÉGRATION NATIVE / VOIX DÉDIÉE (le SaaS ne peut pas importer un Voice ID mais veut la voix chez lui) : écris « In that case a custom licence is the right route: a studio recording from a script you provide, tailored to your platform. » puis les conditions {{CONDITIONS}} et propose une courte discussion. ' +
-    'T7 INTÉRÊT SIMPLE / « let’s talk » : STYLE LICENSING court (3 à 4 phrases). ' +
-    'Pour TOUS ces types : écris « written licence » ou « licence » et JAMAIS « contract », « agreement », « commission », « royalties », « revenue share », « percent », ni aucun autre montant que celui de T4. Un seul lien au maximum dans ton texte ({{CONDITIONS}}) : le moteur ajoute lui-même les liens d’appel et de page licensing. ' +
     'human_review_required = true UNIQUEMENT pour : négociation de prix, pourcentage ou partage de revenus proposé par le SaaS, demande de modification du contrat ou de signature, exclusivité demandée par le SaaS, propriété intellectuelle / rachat / droits perpétuels, NDA, clause juridique, demande du lien Voice Library, menace ou message ambigu. ' +
     'Ajoute aussi un champ booléen "integration_confirmed" : true UNIQUEMENT ' +
     'si ce message précis confirme que la voix a été ajoutée/intégrée/mise ' +
@@ -7124,17 +7115,18 @@ function upsertLicensingSuivi_(row, recipient, body) {
 function licensingReminderText_(saas, step) {
   const sig = '\n\n' + buildSignaturePlainText_();
   const hi = 'Hi ' + saas + ' team,\n\n';
+  const cta = 'The easiest way to start is a short, no-obligation chat. Book a free 30-minute call: ' + CALENDLY_LINK_ +
+    '\n\nYou can also find an overview of the offer on my licensing page: ' + LICENSING_LINK_;
   if (step === 0) {
-    return hi + 'Just a quick check on my previous message about licensing the voice for ' + saas +
-      '. Happy to answer any question, or to talk it through in a short call: ' + CALENDLY_LINK_ + sig;
+    return hi + 'Just a quick follow-up on the voice licence for ' + saas +
+      '. Happy to answer any question you may have.\n\n' + cta + sig;
   }
   if (step === 1) {
-    return hi + 'Following up in case it got buried. The simplest option is the ElevenLabs Voice ID (no contract), ' +
-      'and if you prefer a written licence tailored to ' + saas + ', the conditions are here: ' + CONDITIONS_LINK_ +
-      '. A short call is always possible: ' + CALENDLY_LINK_ + sig;
+    return hi + 'Following up in case my last message got buried. The licence can be tailored to ' + saas +
+      ', and a short chat is the easiest way to see if it fits.\n\n' + cta + sig;
   }
-  return hi + 'Last message from me on this, so I do not fill your inbox. If the timing is not right, no problem at all. ' +
-    'The licensing conditions stay available here whenever you want to come back to it: ' + CONDITIONS_LINK_ + sig;
+  return hi + 'Last message from me on this, so I do not fill your inbox. If the timing is not right, no problem at all, ' +
+    'and the offer stays available whenever you want to come back to it.\n\n' + cta + sig;
 }
 
 function processLicensingReminders_(context) {
