@@ -2983,7 +2983,8 @@ function processIntegrationReminders_(context) {
     // 20/10 : relance d'intégration UNIQUEMENT si le SaaS a accepté l'intégration
     // (classification A ou F) ET que nous lui avons déjà envoyé l'ID (statut « Envoyée »).
     // Ces relances ne concernent jamais les prospects sans réponse (relance classique).
-    if (!/DIRECT_INTEGRATION|TECHNICAL_INTEGRATION/i.test(String(row['Classification réponse IA'] || ''))) continue;
+    // 07/12/2026 : accepte aussi les valeurs courtes « A » / « F » (sans le libellé complet).
+    if (!/DIRECT_INTEGRATION|TECHNICAL_INTEGRATION|^\s*[AF]\s*($|[^A-Za-z])/i.test(String(row['Classification réponse IA'] || ''))) continue;
     if (!/Envoyée/i.test(String(row['Statut réponse IA'] || ''))) continue;
 
     // Une réponse de l'IA est déjà programmée ou en attente de validation
