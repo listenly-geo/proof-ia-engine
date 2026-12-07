@@ -2909,7 +2909,7 @@ function sendIntegrationReminder_(thread, recipient, body, skipDedupe) {
     '</div>'
   );
 
-  lastMessage.replyAll(body, options);
+  lastMessage.replyAll(plainBody_(body).replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1'), options);
   journaliserEnvoi_('Relance intégration', '', recipient, thread.getId());
 }
 
@@ -3050,13 +3050,22 @@ function plainBodyToHtml_(body) {
     .map(function (block) { return block.trim(); })
     .filter(Boolean)
     .map(function (paragraph) {
+      const mdLinks = [];
       let text = escapeHtml_(paragraph)
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, function (m, label, url) {
+        mdLinks.push('<a href="' + url + '" style="color:#1155cc;text-decoration:underline;">' + label + '</a>');
+        return '\u0001' + (mdLinks.length - 1) + '\u0002';
+      })
       .replace(/\n/g, '<br>');
+
+      text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/__(.+?)__/g, '<u>$1</u>');
 
       text = text.replace(/https?:\/\/[^\s<]+/g, function (url) {
         return '<a href="' + url + '" style="color:#1155cc;text-decoration:underline;">' + url + '</a>';
       });
+
+      text = text.replace(/\u0001(\d+)\u0002/g, function (m, i) { return mdLinks[Number(i)]; });
 
       return '<p style="margin:0 0 16px 0;">' + text + '</p>';
     })
@@ -5359,8 +5368,8 @@ const LICENSING_LINK_ = 'https://corentinvoice.live/#/licensing';
 const CALENDLY_LINK_ = 'https://calendly.com/partnership-voiceover-corentin-cugnet/30min';
 // Liens cliquables (texte court, pas d'adresse longue dans le mail) : format [texte](adresse).
 const CONDITIONS_LINK_ = 'https://www.calameo.com/read/00346633852a97091832a';
-const LICENSING_CTA_ = 'The easiest way to start is a short, no-obligation chat. **[Book a free 30-minute call](' + CALENDLY_LINK_ + ')**\n\n' +
-  'You can also find an overview of the offer [on my licensing page](' + LICENSING_LINK_ + ').';
+const LICENSING_CTA_ = 'The easiest way to start is a friendly, no-obligation chat. Feel free to [book a free 30-minute call](' + CALENDLY_LINK_ + ') whenever it suits you, I\'d be happy to talk it through.\n\n' +
+  'And if you\'d like to take a look first, you\'ll find an overview of the offer [on my licensing page](' + LICENSING_LINK_ + ').';
 // 18/11/2026 (décision d'Etienne) : plus JAMAIS de lien ni de phrase WhatsApp dans les mails.
 // Seule la page licensing est partagée (elle redirige elle-même vers le contact).
 // Le nom de la constante est conservé pour les appels existants.
@@ -6545,7 +6554,7 @@ function askReplyAgent_(apiKey, payload) {
     'sans aucun détail de conditions (ni prix, ni durée, ni exclusivité, ni pourcentage). ' +
     'Dis que la licence est possible et peut être faite SUR MESURE pour leur plateforme et leur ' +
     'situation (y compris pour une petite structure), et propose une courte discussion gratuite ' +
-    'sans engagement pour parler de leur projet. N\'écris AUCUN lien et AUCUNE question finale : ' +
+    'sans engagement pour parler de leur projet. TON (décision d\'Etienne du 07/12/2026) : naturel et chaleureux, comme un vrai message écrit à la main (« Thank you so much for your message », « I\'d be delighted to… », « I\'d be happy to talk it through ») ; mets en **gras** une ou deux phrases clés (ex. **delighted to tailor it to your platform**) et en __souligné__ une courte phrase d\'invitation ; JAMAIS de gras sur l\'appel à réserver (le moteur l\'ajoute en lien discret). N\'écris AUCUN lien et AUCUNE question finale : ' +
     'le moteur ajoute automatiquement le lien pour réserver un appel et le lien vers la page ' +
     'licensing. Si le SaaS demande des chiffres ou des conditions précises, dis que tu préfères ' +
     'adapter l\'accord à chaque plateforme et que le plus simple est d\'en discuter ensemble ' +
@@ -7060,7 +7069,7 @@ function processScheduledReplies_(context) {
         }
       }
 
-      messages[messages.length - 1].replyAll(plainBody_(stripEmoji_(body)), options);
+      messages[messages.length - 1].replyAll(plainBody_(stripEmoji_(body)).replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1'), options);
       journaliserEnvoi_('Réponse IA', row['Nom du SaaS'], recipient, thread.getId());
 
       writeFields_(context, sheetRow, {
@@ -7115,17 +7124,16 @@ function upsertLicensingSuivi_(row, recipient, body) {
 function licensingReminderText_(saas, step) {
   const sig = '\n\n' + buildSignaturePlainText_();
   const hi = 'Hi ' + saas + ' team,\n\n';
-  const cta = 'The easiest way to start is a short, no-obligation chat. Book a free 30-minute call: ' + CALENDLY_LINK_ +
-    '\n\nYou can also find an overview of the offer on my licensing page: ' + LICENSING_LINK_;
+  const cta = LICENSING_CTA_;
   if (step === 0) {
-    return hi + 'Just a quick follow-up on the voice licence for ' + saas +
-      '. Happy to answer any question you may have.\n\n' + cta + sig;
+    return hi + 'I hope you are doing well! I just wanted to follow up on the voice licence for ' + saas +
+      ', and **I\'d be happy to answer any question you may have**.\n\n' + cta + sig;
   }
   if (step === 1) {
-    return hi + 'Following up in case my last message got buried. The licence can be tailored to ' + saas +
-      ', and a short chat is the easiest way to see if it fits.\n\n' + cta + sig;
+    return hi + 'Just following up in case my last message got buried. The licence can be **tailored to ' + saas +
+      '**, and a quick chat is often the easiest way to see whether it fits.\n\n' + cta + sig;
   }
-  return hi + 'Last message from me on this, so I do not fill your inbox. If the timing is not right, no problem at all, ' +
+  return hi + 'This is my last message on this topic, so I do not fill your inbox. If the timing is not right, **no problem at all**, ' +
     'and the offer stays available whenever you want to come back to it.\n\n' + cta + sig;
 }
 
