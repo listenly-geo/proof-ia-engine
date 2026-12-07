@@ -34,7 +34,7 @@ const CONFIG = Object.freeze({
   // l'éditeur Apps Script. Le rapport quotidien compare cette valeur à la
   // dernière vue pour signaler qu'une mise à jour a eu lieu (et donc vérifier
   // que le comportement correspond bien à ce qui était attendu).
-  CODE_VERSION: '2026-12-02-option1-api-vs-licence'
+  CODE_VERSION: '2026-12-07-licensing-autonome'
 });
 
 const VOICE_ID = 'IHngRooVccHyPqB4uQkG';
@@ -77,8 +77,12 @@ const DEFAULT_SETTINGS = [
     'FALSE (02/12/2026, Etienne : page licensing + Calendly validés) = réponses licensing actives, en BROUILLON à valider (liens Calendly + page). TRUE = les réponses de type licensing sont repérées, étoilées et listées dans l’onglet Licencings, mais AUCUNE réponse ni brouillon n’est préparé.'],
   ['LICENSING_PAGE_READY', 'TRUE',
     'TRUE (02/12/2026, page licensing validée par Etienne). FALSE = aucune réponse contenant le lien de la page licensing ne part automatiquement.'],
-  ['LICENSING_AUTO_SEND', 'FALSE',
-    'FALSE (02/12/2026, Etienne : on commence par des brouillons) = les réponses licensing (lien page licensing / Calendly) restent TOUJOURS en brouillon « À valider manuellement », même si REPLY_AUTO_FULL est TRUE. TRUE = elles peuvent partir seules (cas simples, sans montant ni contrat).'],
+  ['LICENSING_AUTO_SEND', 'TRUE',
+    'TRUE (07/12/2026, Etienne : licensing autonome) = les réponses licensing (templates T1 à T7) partent seules (sauf négociation de prix, pourcentage, contrat, exclusivité, NDA, juridique). FALSE = elles restent en brouillon « À valider manuellement ».'],
+  ['LICENSING_REMINDER_ENABLED', 'TRUE',
+    'TRUE (07/12/2026) = relances automatiques des SaaS licensing intéressés listés dans l’onglet LICENCING SUIVI (colonne « Relance auto » = Prévue) : J+4, J+10, J+21 après notre dernier message, 3 par passage maximum, jours ouvrés 8h-18h. FALSE = aucune relance licensing.'],
+  ['REPLY_REPROCESS_EMAILS', '',
+    'Liste (virgule) de fragments d’adresse (ex. qiroq, pigentek). Pour chaque correspondant, UNE fois : anciens brouillons du fil supprimés et réponse régénérée avec les nouveaux templates licensing.'],
   ['REPLY_AUTO_FULL', 'TRUE',
     'TRUE = réponses 100 % automatiques (18/11/2026) : toutes les catégories partent seules après un court délai, sauf contrat/exclusivité/montant/pourcentage/NDA/juridique ou confiance < 0.75 (brouillon à valider). FALSE = retour au palier 1 / brouillons.'],
   ['REPLY_AUTO_TIER1', 'FALSE',
@@ -5472,7 +5476,20 @@ function isTier1AutoReply_(result, classification, replyText, body) {
   const texte = String(replyText || '');
 
   if (stop.test(texte)) return false;
-  if (sensible.test(texte) || sensible.test(body)) return false;
+  if (full) {
+    // 07/12/2026 (Etienne : licensing autonome) : en mode complet, le filtre porte sur NOTRE
+    // réponse (aucun montant ni terme contractuel), pas sur les mots du SaaS. Seuls les
+    // sujets de négociation lourds côté SaaS (NDA, rachat, propriété, pourcentage proposé,
+    // exclusivité demandée, avocat) restent en brouillon. Le tarif custom rate validé
+    // (0,20 $ / 1 000 crédits) et « non-exclusive » sont autorisés dans notre réponse.
+    const dur = /\bnda\b|buy-?out|perpetual|intellectual|ownership|indemn|lawyer|attorney|legal (counsel|team|department|action)|exclusive (right|licen[cs]e|deal|agreement)|exclusivity (deal|right|period|clause)|redline|\d\s?%|\bpercent|revenue[- ]share|minimum guarantee/i;
+    const bodyVerifie = String(body)
+      .replace(/\$0\.20 per 1,000 credits/gi, '')
+      .replace(/non-exclusive/gi, '');
+    if (dur.test(texte) || sensible.test(bodyVerifie)) return false;
+  } else if (sensible.test(texte) || sensible.test(body)) {
+    return false;
+  }
   if (texte.length > (full ? 3000 : 1500)) return false;
 
   return true;
@@ -6519,9 +6536,9 @@ function askReplyAgent_(apiKey, payload) {
     'exclusivité ni non-exclusivité, AUCUN mode de paiement, AUCUN montant : ' +
     'tout est sur la page licensing. N\'écris JAMAIS « commission », ' +
     '« royalties » ni « revenue share » comme offre. Si le SaaS parle de ' +
-    'royalties, de pourcentage, d\'exclusivité, de durée ou d\'un montant : ne ' +
-    'réponds pas sur ces points, dis que le détail est sur la page licensing, ' +
-    'et mets human_review_required à true. ' +
+    'royalties, de pourcentage, d\'exclusivité, de durée ou d\'un montant : réponds ' +
+    'avec les TEMPLATES LICENSING PAR TYPE DE QUESTION plus bas (human_review_required ' +
+    'seulement dans les cas listés dans ces templates). ' +
     'STYLE LICENSING (décision d\'Etienne du 02/12/2026, PRIORITAIRE) : quand le SaaS ' +
     'montre un intérêt pour une licence, pose une question sur le licensing, les prix ou les ' +
     'conditions, ou a un petit budget : réponse COURTE (3 à 4 phrases maximum), chaleureuse, ' +
@@ -6531,8 +6548,8 @@ function askReplyAgent_(apiKey, payload) {
     'sans engagement pour parler de leur projet. N\'écris AUCUN lien et AUCUNE question finale : ' +
     'le moteur ajoute automatiquement le lien pour réserver un appel et le lien vers la page ' +
     'licensing. Si le SaaS demande des chiffres ou des conditions précises, dis que tu préfères ' +
-    'adapter l\'accord à chaque plateforme et que le plus simple est d\'en discuter ensemble, ' +
-    'et mets human_review_required à true. ' +
+    'adapter l\'accord à chaque plateforme et que le plus simple est d\'en discuter ensemble ' +
+    '(human_review_required reste false). ' +
     'FICHE CONDITIONS ET QUESTIONS TECHNIQUES LICENSING (décision d\'Etienne du 02/12/2026, ' +
     'REMPLACE les interdictions précédentes uniquement pour les questions explicites) : ' +
     '(1) Si le SaaS pose une question technique ou de conditions sur la licence (durée, exclusivité, ' +
@@ -6570,6 +6587,16 @@ function askReplyAgent_(apiKey, payload) {
     'ElevenLabs, écris exactement [LIEN VOICE LIBRARY] à la place du lien (ne l\'invente jamais) et mets ' +
     'human_review_required à true. Si le SaaS refuse ou ne peut pas utiliser les voix ElevenLabs externes, la RÈGLE ' +
     'LICENSING et le STYLE LICENSING ci-dessus s\'appliquent comme avant. ' +
+    'TEMPLATES LICENSING PAR TYPE DE QUESTION (décision d’Etienne du 07/12/2026, PRIORITAIRE, REMPLACE toute règle qui force human_review_required pour une simple question licensing) : le but est une réponse AUTONOME, envoyée sans validation, donc human_review_required reste FALSE pour les types T1 à T7. Identifie le type de la question puis réponds avec le modèle correspondant, adapté à la plateforme et à leurs questions exactes (jamais de copier-coller aveugle). ' +
+    'T1 CONDITIONS DEMANDÉES (« send your licensing terms ») : si le SaaS peut utiliser un Voice ID, applique d’abord l’OPTION 1 (Voice ID, aucun contrat) ; puis écris « If you prefer a written licence, you can find the licensing conditions {{CONDITIONS}}. » ; aucun montant. ' +
+    'T2 PRIX / BUDGET / PETITE STRUCTURE : « The licence can be tailored to each platform and stage, including smaller teams, so the simplest is to talk it through. You can find the licensing conditions {{CONDITIONS}}. » ; aucun chiffre. ' +
+    'T3 DEMANDE D’APPEL / RENDEZ-VOUS : accepte chaleureusement en une phrase ; le moteur ajoute le lien d’appel. ' +
+    'T4 TARIF ELEVENLABS / CRÉDITS / FRAIS SUPPLÉMENTAIRES / CUSTOM RATE : écris « The voice uses standard ElevenLabs credits, with a custom rate of $0.20 per 1,000 credits spent on TTS (all models and plans), applied by ElevenLabs on top of your normal usage. It is slightly higher than the average, but the voice is currently used by about 12,000 people and is very popular and in demand. » puis donne le Voice ID et précise qu’aucun contrat n’est nécessaire pour l’ajouter via l’API. Cite ce tarif TEL QUEL (c’est le SEUL montant autorisé) ; ne promets pas l’usage commercial pour leurs clients (renvoie vers les conditions d’ElevenLabs). ' +
+    'T5 QUESTIONS TECHNIQUES SUR LA LICENCE (durée, exclusivité, studio, entraînement IA, usages, droits des clients, crédit) : réponds sous des labels en gras, uniquement avec les faits validés de la FICHE CONDITIONS ; écris « non-exclusive » tel quel pour l’exclusivité ; aucun montant. ' +
+    'T6 CLONAGE / INTÉGRATION NATIVE / VOIX DÉDIÉE (le SaaS ne peut pas importer un Voice ID mais veut la voix chez lui) : écris « In that case a custom licence is the right route: a studio recording from a script you provide, tailored to your platform. » puis les conditions {{CONDITIONS}} et propose une courte discussion. ' +
+    'T7 INTÉRÊT SIMPLE / « let’s talk » : STYLE LICENSING court (3 à 4 phrases). ' +
+    'Pour TOUS ces types : écris « written licence » ou « licence » et JAMAIS « contract », « agreement », « commission », « royalties », « revenue share », « percent », ni aucun autre montant que celui de T4. Un seul lien au maximum dans ton texte ({{CONDITIONS}}) : le moteur ajoute lui-même les liens d’appel et de page licensing. ' +
+    'human_review_required = true UNIQUEMENT pour : négociation de prix, pourcentage ou partage de revenus proposé par le SaaS, demande de modification du contrat ou de signature, exclusivité demandée par le SaaS, propriété intellectuelle / rachat / droits perpétuels, NDA, clause juridique, demande du lien Voice Library, menace ou message ambigu. ' +
     'Ajoute aussi un champ booléen "integration_confirmed" : true UNIQUEMENT ' +
     'si ce message précis confirme que la voix a été ajoutée/intégrée/mise ' +
     'en ligne chez eux (ex: "it\'s live", "we added it", "done, it\'s up", ' +
@@ -6715,7 +6742,27 @@ function processReplyAgentQueue_(context) {
 
     // Déjà traité : le dernier message externe du fil est celui qu'on a
     // déjà classé lors d'un passage précédent.
-    if (String(row['Dernier message IA (ID)'] || '') === String(reply.id || '')) {
+    // 07/12/2026 : retraitement ponctuel (REPLY_REPROCESS_EMAILS) avec les nouveaux templates
+    // licensing : anciens brouillons du fil supprimés, compteur remis à zéro, une seule fois.
+    let retraiter = false;
+    const reprocKey = 'REPROCESSED_' + String(reply.id || '');
+    const reprocList = String(getSetting_('REPLY_REPROCESS_EMAILS') || '').toLowerCase()
+      .split(/[,;\s]+/).filter(function (x) { return x; });
+    const emailLow = String(row['Email public'] || '').toLowerCase();
+    if (reprocList.length && !PropertiesService.getScriptProperties().getProperty(reprocKey) &&
+        reprocList.some(function (x) { return emailLow.indexOf(x) !== -1; })) {
+      try {
+        thread.getMessages().forEach(function (m) { if (m.isDraft()) m.moveToTrash(); });
+        PropertiesService.getScriptProperties().setProperty('AI_REPLIES_' + String(row['ID conversation']), '0');
+        PropertiesService.getScriptProperties().setProperty(reprocKey, '1');
+        retraiter = true;
+        logJournal_('réponses', '♻️ retraitement', String(row['Nom du SaaS'] || '') + ' : anciens brouillons supprimés, réponse régénérée');
+      } catch (e) {
+        logJournal_('réponses', '⚠️ retraitement impossible', String(row['Nom du SaaS'] || '') + ' : ' + safeError_(e));
+      }
+    }
+
+    if (!retraiter && String(row['Dernier message IA (ID)'] || '') === String(reply.id || '')) {
       continue;
     }
 
@@ -7029,10 +7076,123 @@ function processScheduledReplies_(context) {
         'Statut réponse IA': 'Envoyée',
         'Envoi réponse prévu': ''
       });
+
+      try { upsertLicensingSuivi_(row, recipient, body); } catch (e2) {
+        logJournal_('licensing', '⚠️ suivi non mis à jour', safeError_(e2));
+      }
     } catch (error) {
       writeFields_(context, sheetRow, {
         'Statut réponse IA': 'Erreur envoi : ' + safeError_(error)
       });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Suivi licensing (07/12/2026) : onglet LICENCING SUIVI + relances automatiques.
+// Colonnes (ligne 4 = en-têtes, données dès la ligne 5) : A SaaS, B Email, C Étape,
+// D Priorité, E Dernier contact, F Prochaine relance, G Nb relances, H Prochaine action,
+// I Relance auto, J Notes.
+// ---------------------------------------------------------------------------
+const LICENSING_TAB_ = 'LICENCING SUIVI';
+const LICENSING_RELANCE_JOURS_ = [4, 10, 21];
+
+function upsertLicensingSuivi_(row, recipient, body) {
+  const b = String(body || '');
+  if (!(b.indexOf(CONDITIONS_LINK_) !== -1 || b.indexOf(CALENDLY_LINK_) !== -1 || b.indexOf(LICENSING_LINK_) !== -1)) return;
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LICENSING_TAB_);
+  if (!sh) return;
+  const last = Math.max(sh.getLastRow(), 4);
+  const data = last > 4 ? sh.getRange(5, 1, last - 4, 10).getValues() : [];
+  const email = String(recipient).toLowerCase();
+  const today = new Date();
+  const nextDate = new Date(today.getTime() + LICENSING_RELANCE_JOURS_[0] * 86400000);
+  for (let i = 0; i < data.length; i++) {
+    if (String(data[i][1]).toLowerCase() === email) {
+      const r = 5 + i;
+      sh.getRange(r, 3).setValue('📄 Conditions envoyées');
+      sh.getRange(r, 5).setValue(today);
+      sh.getRange(r, 6).setValue(nextDate);
+      if (String(data[i][8]).trim() !== 'Terminée') sh.getRange(r, 9).setValue('Prévue');
+      return;
+    }
+  }
+  sh.appendRow([String(row['Nom du SaaS'] || ''), recipient, '📄 Conditions envoyées', '🟡',
+    today, nextDate, 0, 'Relance auto J+4', 'Prévue', 'Ajouté automatiquement (réponse licensing envoyée)']);
+}
+
+function licensingReminderText_(saas, step) {
+  const sig = '\n\n' + buildSignaturePlainText_();
+  const hi = 'Hi ' + saas + ' team,\n\n';
+  if (step === 0) {
+    return hi + 'Just a quick check on my previous message about licensing the voice for ' + saas +
+      '. Happy to answer any question, or to talk it through in a short call: ' + CALENDLY_LINK_ + sig;
+  }
+  if (step === 1) {
+    return hi + 'Following up in case it got buried. The simplest option is the ElevenLabs Voice ID (no contract), ' +
+      'and if you prefer a written licence tailored to ' + saas + ', the conditions are here: ' + CONDITIONS_LINK_ +
+      '. A short call is always possible: ' + CALENDLY_LINK_ + sig;
+  }
+  return hi + 'Last message from me on this, so I do not fill your inbox. If the timing is not right, no problem at all. ' +
+    'The licensing conditions stay available here whenever you want to come back to it: ' + CONDITIONS_LINK_ + sig;
+}
+
+function processLicensingReminders_(context) {
+  if (!getBoolSetting_('LICENSING_REMINDER_ENABLED')) return;
+  if (Number(Utilities.formatDate(new Date(), 'Europe/Paris', 'u')) > 5) return;
+  const h = Number(Utilities.formatDate(new Date(), 'Europe/Paris', 'H'));
+  if (h < 8 || h >= 18) return;
+
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LICENSING_TAB_);
+  if (!sh || sh.getLastRow() < 5) return;
+  const data = sh.getRange(5, 1, sh.getLastRow() - 4, 10).getValues();
+  let sent = 0;
+
+  for (let i = 0; i < data.length && sent < 3; i++) {
+    const d = data[i];
+    const saas = String(d[0] || '').trim();
+    const email = String(d[1] || '').trim();
+    const etape = String(d[2] || '');
+    if (!saas || !isValidEmail_(email)) continue;
+    if (String(d[8]).trim() !== 'Prévue') continue;
+    if (!/Intéressé|Conditions envoy/i.test(etape)) continue;
+
+    const nb = Number(d[6] || 0);
+    if (nb >= LICENSING_RELANCE_JOURS_.length) continue;
+
+    let thread = null;
+    for (let k = 0; k < context.rows.length; k++) {
+      if (String(context.rows[k]['Email public'] || '').trim().toLowerCase() === email.toLowerCase()) {
+        thread = getThreadSafely_(context.rows[k]['ID conversation']);
+        break;
+      }
+    }
+    if (!thread) thread = findThreadByEmail_(email);
+    if (!thread) continue;
+
+    const jours = joursDepuisNotreDernierMessage_(thread, email);
+    if (jours === null) continue; // ils ont écrit en dernier : le moteur de réponse s'en occupe
+    if (jours < LICENSING_RELANCE_JOURS_[nb]) continue;
+    if (jours > 60) continue;
+
+    try {
+      sendIntegrationReminder_(thread, email, licensingReminderText_(saas, nb), true);
+      const r = 5 + i;
+      const nbNew = nb + 1;
+      sh.getRange(r, 5).setValue(new Date());
+      sh.getRange(r, 7).setValue(nbNew);
+      if (nbNew >= LICENSING_RELANCE_JOURS_.length) {
+        sh.getRange(r, 3).setValue('❄️ Pas maintenant (réveil +3 mois)');
+        sh.getRange(r, 6).setValue('');
+        sh.getRange(r, 9).setValue('Terminée');
+      } else {
+        const delta = LICENSING_RELANCE_JOURS_[nbNew] - LICENSING_RELANCE_JOURS_[nb];
+        sh.getRange(r, 6).setValue(new Date(Date.now() + delta * 86400000));
+      }
+      sent++;
+      logJournal_('licensing', '📨 relance licensing ' + (nb + 1), saas);
+    } catch (e) {
+      logJournal_('licensing', '⚠️ relance licensing impossible', saas + ' : ' + safeError_(e));
     }
   }
 }
@@ -7083,6 +7243,9 @@ function processReplyAgentMachine() {
 
     processReplyAgentQueue_(context);
     processScheduledReplies_(context);
+    try { processLicensingReminders_(context); } catch (e) {
+      logJournal_('licensing', '⚠️ erreur relances licensing', safeError_(e));
+    }
     // Dès que l'IA confirme l'intégration ("integration_confirmed"), le
     // prospect est déplacé immédiatement — pas besoin d'attendre le
     // prochain passage horaire du moteur principal.
