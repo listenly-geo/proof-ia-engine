@@ -7171,6 +7171,11 @@ function processLicensingReminders_(context) {
     if (!thread) thread = findThreadByEmail_(email);
     if (!thread) continue;
 
+    // Un brouillon en attente dans le fil = on n'a pas encore répondu : pas de relance.
+    let aBrouillon = false;
+    thread.getMessages().forEach(function (m) { if (m.isDraft()) aBrouillon = true; });
+    if (aBrouillon) continue;
+
     const jours = joursDepuisNotreDernierMessage_(thread, email);
     if (jours === null) continue; // ils ont écrit en dernier : le moteur de réponse s'en occupe
     if (jours < LICENSING_RELANCE_JOURS_[nb]) continue;
