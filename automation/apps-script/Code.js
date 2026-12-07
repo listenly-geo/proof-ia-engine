@@ -5590,6 +5590,33 @@ function stripEmoji_(text) {
 function plainBody_(text) {
   return String(text || '').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)');
 }
+// 07/12/2026 : nettoyage automatique des réponses licensing de l'IA avant ajout des liens :
+// plus de « agreement / contract » (on écrit « licence »), plus de phrases de clôture en double
+// (le moteur ajoute lui-même l'invitation à l'appel), prénom ou « équipe » dans la salutation.
+function nettoyerReponseLicensing_(body, contactName, saas) {
+  const paragraphs = String(body || '').trim().split(/\n{2,}/);
+  const coupe = /talk (it|this) through|looking forward to it|(simplest|easiest) way (forward|to start)[^.!?]*|all the details are here|happy to (discuss|chat)[^.!?]*call|best next step[^.!?]*|(brief|quick|short) (conversation|call|chat)[^.!?]*/i;
+  const out = [];
+  paragraphs.forEach(function (para, idx) {
+    if (idx === 0 && /^(hey|hi|hello)[,!.]?\s*$/i.test(para.trim())) {
+      const first = String(contactName || '').trim().split(/\s+/)[0];
+      const okName = /^[A-Za-zÀ-ÿ'-]{2,}$/.test(first) && !/support|team|sales|info|hello|contact|help|admin/i.test(first);
+      out.push('Hi ' + (okName ? first : (String(saas || '').trim() || 'there') + ' team') + ',');
+      return;
+    }
+    if (/^best[,.!]?$/i.test(para.trim())) { out.push(para); return; }
+    let sentences = para.split(/(?<=[.!?*])\s+/).filter(function (x) { return !coupe.test(x); });
+    let t = sentences.join(' ').trim();
+    if (!t) return;
+    if ((t.match(/\*\*/g) || []).length % 2 === 1) t = t.replace(/\*\*/g, '');
+    out.push(t);
+  });
+  return out.join('\n\n')
+    .replace(/\bno contract\b/gi, 'no paperwork')
+    .replace(/\b(custom |written )?licen[cs]ing (agreement|contract)s?\b/gi, function (m, a) { return (a || '') + 'licence'; })
+    .replace(/\b(agreement|contract)s?\b/gi, 'licence');
+}
+
 function applyWhatsAppCta_(text, contexte) {
   const paragraphs = String(text).trim().split(/\n{2,}/);
 
@@ -6847,6 +6874,7 @@ function processReplyAgentQueue_(context) {
     // Licensing (G) : la dernière question de l'IA est remplacée par une
     // phrase en gras proposant de discuter sur WhatsApp (lien direct).
     if (isCommercialPartnership && body) {
+      body = nettoyerReponseLicensing_(body, reply.name, String(row['Nom du SaaS'] || ''));
       body = stripEmoji_(applyWhatsAppCta_(body, reply.text));
     }
     // Quelle que soit la catégorie : plus aucune mention WhatsApp (18/11/2026).
@@ -7043,7 +7071,10 @@ function processScheduledReplies_(context) {
     }
 
     try {
-      const messages = thread.getMessages();
+      // 07/12/2026 : les anciens brouillons du fil sont obsolètes dès que la réponse part :
+      // on les met à la corbeille et on répond toujours au dernier VRAI message.
+      thread.getMessages().forEach(function (m) { if (m.isDraft()) { try { m.moveToTrash(); } catch (e0) {} } });
+      const messages = thread.getMessages().filter(function (m) { return !m.isDraft(); });
       const options = mailOptions_();
       // Pas d'emojis dans les réponses automatiques (ils peuvent mal s'afficher).
       options.htmlBody = asciiSafeHtml_(stripEmoji_(
