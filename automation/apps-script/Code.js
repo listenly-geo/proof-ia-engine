@@ -34,7 +34,7 @@ const CONFIG = Object.freeze({
   // l'éditeur Apps Script. Le rapport quotidien compare cette valeur à la
   // dernière vue pour signaler qu'une mise à jour a eu lieu (et donc vérifier
   // que le comportement correspond bien à ce qui était attendu).
-  CODE_VERSION: '2026-12-07-licensing-autonome'
+  CODE_VERSION: '2026-12-07-licensing-autonome-2'
 });
 
 const VOICE_ID = 'IHngRooVccHyPqB4uQkG';
@@ -6790,6 +6790,12 @@ function processReplyAgentQueue_(context) {
       }
     }
 
+    // 07/12/2026 : joker « * » = réponse déjà rédigée à la main (par Claude) et programmée,
+    // le moteur ne génère pas de seconde réponse IA. Il est remplacé par l'ID réel après l'envoi.
+    if (String(row['Dernier message IA (ID)'] || '').trim() === '*') {
+      continue;
+    }
+
     if (!retraiter && String(row['Dernier message IA (ID)'] || '') === String(reply.id || '')) {
       continue;
     }
@@ -7104,10 +7110,14 @@ function processScheduledReplies_(context) {
       messages[messages.length - 1].replyAll(plainBody_(stripEmoji_(body)).replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1'), options);
       journaliserEnvoi_('Réponse IA', row['Nom du SaaS'], recipient, thread.getId());
 
-      writeFields_(context, sheetRow, {
+      const doneFields = {
         'Statut réponse IA': 'Envoyée',
         'Envoi réponse prévu': ''
-      });
+      };
+      if (String(row['Dernier message IA (ID)'] || '').trim() === '*') {
+        doneFields['Dernier message IA (ID)'] = String(messages[messages.length - 1].getId());
+      }
+      writeFields_(context, sheetRow, doneFields);
 
       try { upsertLicensingSuivi_(row, recipient, body); } catch (e2) {
         logJournal_('licensing', '⚠️ suivi non mis à jour', safeError_(e2));
